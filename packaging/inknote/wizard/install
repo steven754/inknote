@@ -1,0 +1,6 @@
+[
+ {"stepTitle":"墨签管理账号","items":[
+ {"type":"tips","helpText":"服务使用独立 HTTP 端口 18736。请仅在可信网络访问，外网访问需配置 HTTPS。公开链接可由未登录用户访问。"},
+ {"type":"password","field":"wizard_inknote_password","label":"管理密码（8 至 72 字节）","rules":[{"required":true,"message":"请输入管理密码"},{"min":8,"max":72,"message":"请使用 8 至 72 字节的密码"}]}
+ ]}
+]

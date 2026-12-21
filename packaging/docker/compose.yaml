@@ -1,0 +1,16 @@
+services:
+  inknote:
+    build: .
+    restart: unless-stopped
+    environment:
+      INKNOTE_ADMIN_PASSWORD: ${INKNOTE_ADMIN_PASSWORD:?请先在 .env 文件中设置管理密码}
+    ports:
+      - "${INKNOTE_BIND:-127.0.0.1}:${INKNOTE_PORT:-18736}:18736"
+    volumes:
+      - notes:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  notes:

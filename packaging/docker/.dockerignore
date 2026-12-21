@@ -1,0 +1,6 @@
+*
+!seed/
+!seed/.keep
+!bin/
+!bin/inknote-amd64
+!bin/inknote-arm64

@@ -1,0 +1,8 @@
+#!/bin/bash
+set -eu
+export LC_ALL=C
+password=${wizard_inknote_password:-}
+if (( ${#password}<8 || ${#password}>72 ));then
+  echo '管理密码必须为 8 至 72 字节。' > "$TRIM_TEMP_LOGFILE"
+  exit 1
+fi

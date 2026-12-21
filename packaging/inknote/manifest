@@ -1,0 +1,15 @@
+appname=inknote
+version=0.1.0
+display_name=墨签
+desc=自托管在线便签。支持自定义地址、实时协作、历史版本、访问密码和限时分享。使用独立管理密码。
+platform=x86
+source=thirdparty
+maintainer=steven754
+distributor=steven754
+desktop_uidir=ui
+desktop_applaunchname=inknote.main
+os_min_version=1.2.1200
+service_port=18736
+ctl_stop=true
+checkport=true
+changelog=支持纯文本、Markdown、代码高亮及可配置的分享权限。
