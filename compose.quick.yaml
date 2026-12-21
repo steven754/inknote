@@ -1,0 +1,18 @@
+services:
+  inknote:
+    image: stevensign/inknote:0.2.0
+    restart: unless-stopped
+    environment:
+      INKNOTE_QUICK: "1"
+      GOMEMLIMIT: 340MiB
+    mem_limit: 512m
+    pids_limit: 128
+    ports:
+      - "127.0.0.1:18736:18736"
+    volumes:
+      - notes:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  notes:

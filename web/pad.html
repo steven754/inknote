@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="/logo.png" />
+    <title>墨签</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <button
+          id="path"
+          title="打开自定义地址"
+          aria-label="打开自定义地址"
+        ></button>
+        <input
+          id="target"
+          hidden
+          aria-label="自定义地址"
+          maxlength="80"
+          spellcheck="false"
+          autocomplete="off"
+        />
+        <button id="copy" title="复制链接">复制链接</button>
+        <a href="/" aria-label="新建便签" title="随机新建一张便签">＋</a>
+      </header>
+      <textarea
+        readonly
+        aria-label="便签正文"
+        placeholder="直接输入，分享网址即可一起编辑…"
+        spellcheck="false"
+        autocomplete="off"
+      ></textarea>
+      <footer>
+        <span id="expiry">公开可编辑 · 修改后保留 7 天</span
+        ><output aria-live="polite">连接中</output>
+      </footer>
+    </main>
+    <script type="module" src="/pad.ts"></script>
+  </body>
+</html>

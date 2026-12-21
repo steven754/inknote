@@ -55,6 +55,7 @@ type attempts struct {
 	n     int
 }
 type app struct {
+	quick     bool
 	db        *sql.DB
 	mu        sync.Mutex
 	admin     []byte
@@ -83,8 +84,11 @@ func open(dir, password string) *app {
  deleted INTEGER NOT NULL,onceonly INTEGER NOT NULL,star INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS history(id TEXT REFERENCES notes(id) ON DELETE CASCADE, rev INTEGER,body TEXT NOT NULL,updated INTEGER,PRIMARY KEY(id,rev));`)
 	checkFatal(e)
-	h, e := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	checkFatal(e)
+	var h []byte
+	if password != "" {
+		h, e = bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+		checkFatal(e)
+	}
 	a := &app{db: db, admin: h, sessions: map[string]*session{}, tries: map[string]attempts{}, listeners: map[string]map[chan struct{}]bool{}, checks: make(chan struct{}, 3)}
 	a.clean()
 	return a
@@ -514,7 +518,14 @@ func (a *app) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.URL.Query().Get("id")
-	if len(id) != 48 {
+	if a.quick {
+		slug := r.URL.Query().Get("slug")
+		if !valid(slug) {
+			http.Error(w, "slug", 400)
+			return
+		}
+		id = "pad/" + slug
+	} else if len(id) != 48 {
 		http.Error(w, "id", 400)
 		return
 	}
@@ -572,6 +583,10 @@ func (a *app) handler() http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 		h.Set("Content-Security-Policy", "default-src 'self'; connect-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+		if a.quick {
+			a.quickPage(w, r, static)
+			return
+		}
 		switch r.URL.Path {
 		case "/api":
 			a.api(w, r)
@@ -603,14 +618,20 @@ func main() {
 	if addr == "" {
 		addr = "127.0.0.1:18736"
 	}
-	if len(password) < 8 || len(password) > 72 {
+	quick := os.Getenv("INKNOTE_QUICK") == "1"
+	if quick {
+		password = ""
+	} else if len(password) < 8 || len(password) > 72 {
 		log.Fatal("请设置 8 到 72 字节的 INKNOTE_ADMIN_PASSWORD 管理密码")
 	}
 	a := open(dir, password)
+	if quick {
+		checkFatal(a.startQuick())
+	}
 	l, err := net.Listen("tcp", addr)
 	checkFatal(err)
 	fmt.Println("墨签已启动", l.Addr())
-	if *preview {
+	if *preview && !quick {
 		fmt.Printf("http://%s/#login=%s\n", l.Addr(), password)
 	}
 	go func() {
