@@ -32,7 +32,7 @@ import (
 //go:embed dist
 var assets embed.FS
 var slugRE = regexp.MustCompile(`^[\p{L}\p{N}_-][\p{L}\p{N}._-]{0,79}$`)
-var languages = map[string]bool{"text": true, "markdown": true, "json": true, "yaml": true, "javascript": true, "python": true, "sql": true}
+var languages = map[string]bool{"text": true, "markdown": true, "json": true, "yaml": true, "javascript": true, "typescript": true, "html": true, "css": true, "python": true, "sql": true}
 
 type obj map[string]any
 type request struct {
@@ -114,6 +114,9 @@ func (a *app) clean() {
 }
 func (a *app) load(slug string) (n note, e error) {
 	e = a.db.QueryRow("SELECT * FROM notes WHERE slug=?", slug).Scan(&n.ID, &n.Slug, &n.Mode, &n.Hash, &n.Lang, &n.Text, &n.State, &n.Rev, &n.Expires, &n.Updated, &n.Deleted, &n.Once, &n.Star)
+	if !a.quick && n.Lang == "quick:text" {
+		n.Lang = "text"
+	}
 	if e == nil && n.Expires > 0 && n.Expires <= unix() {
 		return note{}, sql.ErrNoRows
 	}

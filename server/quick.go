@@ -16,6 +16,19 @@ var quickSlug = regexp.MustCompile("^[a-z]{4,5}$")
 
 const retention = 7 * 24 * 60 * 60
 
+// Older quick notes were all stored as text. Treat those as automatic,
+// reserving an explicit value for a user's plain-text override.
+func quickFormat(stored string) string {
+	switch stored {
+	case "text":
+		return "auto"
+	case "quick:text":
+		return "text"
+	default:
+		return stored
+	}
+}
+
 // The public pad has no owner, login, listings or management operations.
 func (a *app) startQuick() error {
 	a.quick = true
@@ -162,7 +175,7 @@ func (a *app) quickAPI(w http.ResponseWriter, r *http.Request) {
 			respond(w, 200, obj{"unchanged": true})
 			return
 		}
-		respond(w, 200, obj{"id": n.ID, "rev": n.Rev, "text": n.Text, "state": n.State, "expires": n.Expires})
+		respond(w, 200, obj{"id": n.ID, "rev": n.Rev, "text": n.Text, "state": n.State, "lang": quickFormat(n.Lang), "expires": n.Expires})
 		return
 	}
 	if q.ID != n.ID || q.Rev != n.Rev {
@@ -177,7 +190,23 @@ func (a *app) quickAPI(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "同步数据无效")
 		return
 	}
-	if n.Text != q.Text {
+	// Legacy clients omit the format. Preserve it across those writes.
+	if q.Lang == "" {
+		q.Lang = quickFormat(n.Lang)
+	}
+	if q.Lang != "auto" && !languages[q.Lang] {
+		fail(w, 400, "不支持此格式")
+		return
+	}
+	if n.Text != q.Text || quickFormat(n.Lang) != q.Lang {
+		switch q.Lang {
+		case "auto":
+			n.Lang = "text"
+		case "text":
+			n.Lang = "quick:text"
+		default:
+			n.Lang = q.Lang
+		}
 		now := unix()
 		n.Text, n.State, n.Updated, n.Expires = q.Text, q.State, now, now+retention
 		n.Rev++
@@ -187,7 +216,7 @@ func (a *app) quickAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		a.notify("pad/" + q.Slug)
 	}
-	respond(w, 200, obj{"id": n.ID, "rev": n.Rev, "expires": n.Expires})
+	respond(w, 200, obj{"id": n.ID, "rev": n.Rev, "lang": quickFormat(n.Lang), "expires": n.Expires})
 }
 
 func (a *app) quickPage(w http.ResponseWriter, r *http.Request, static http.Handler) {

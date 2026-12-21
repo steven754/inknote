@@ -1,6 +1,6 @@
 services:
   inknote:
-    image: stevensign/inknote:0.2.1
+    image: stevensign/inknote:0.3.0
     restart: unless-stopped
     environment:
       INKNOTE_QUICK: "1"

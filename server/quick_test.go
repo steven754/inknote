@@ -157,3 +157,37 @@ func TestRedirectUnknown(t *testing.T) {
 	}
 	quickRequest(t, a, request{Op: "save", Slug: "aaaa", Text: "x", State: "AAA="}, 410)
 }
+
+func TestQuickLanguage(t *testing.T) {
+	a := quickApp(t)
+	slug, err := a.allocate("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := request{Op: "get", Slug: slug}
+	d := quickRequest(t, a, read, 200)
+	if d["lang"] != "auto" {
+		t.Fatal(d)
+	}
+	q := request{Op: "save", Slug: slug, ID: d["id"].(string), Lang: "json", State: "AAA=", Rev: 1}
+	for _, lang := range []string{"json", "yaml", "python", "javascript", "typescript", "sql", "html", "css", "markdown", "text", "auto"} {
+		q.Lang = lang
+		quickRequest(t, a, q, 200)
+		q.Rev++
+		if got := quickRequest(t, a, read, 200); got["lang"] != lang || int64(got["rev"].(float64)) != q.Rev {
+			t.Fatal(got)
+		}
+	}
+	q.Lang = "unknown"
+	quickRequest(t, a, q, 400)
+	q.Lang = "yaml"
+	quickRequest(t, a, q, 200)
+	q.Lang = ""
+	quickRequest(t, a, q, 409)
+	q.Rev++
+	q.Text = "foo: bar"
+	quickRequest(t, a, q, 200)
+	if got := quickRequest(t, a, read, 200); got["lang"] != "yaml" || got["text"] != q.Text {
+		t.Fatal(got)
+	}
+}

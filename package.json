@@ -1,6 +1,6 @@
 {
   "name": "inknote-nas",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,6 +9,8 @@
   },
   "dependencies": {
     "@codemirror/commands": "^6.8.0",
+    "@codemirror/lang-css": "6.3.1",
+    "@codemirror/lang-html": "6.4.12",
     "@codemirror/lang-javascript": "^6.2.4",
     "@codemirror/lang-json": "^6.0.2",
     "@codemirror/lang-markdown": "^6.3.3",
@@ -25,6 +27,8 @@
     "lucide-vue-next": "0.577.0",
     "marked": "15.0.12",
     "qrcode": "^1.5.4",
+    "turndown": "7.2.1",
+    "turndown-plugin-gfm": "1.0.2",
     "vue": "3.5.48",
     "y-codemirror.next": "^0.3.5",
     "yjs": "^13.6.27"

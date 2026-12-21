@@ -24,16 +24,20 @@ import { oneDark } from '@codemirror/theme-one-dark'
 import * as Y from 'yjs'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 
-export const modes = {
-  text: '纯文本',
-  markdown: 'Markdown',
-  json: 'JSON',
-  yaml: 'YAML',
-  javascript: 'JavaScript',
-  python: 'Python',
-  sql: 'SQL',
+import { html } from '@codemirror/lang-html'
+import { css } from '@codemirror/lang-css'
+export { modes } from './formats'
+const langs = {
+  markdown,
+  json,
+  yaml,
+  javascript,
+  python,
+  sql,
+  html,
+  css,
+  typescript: () => javascript({ typescript: true }),
 }
-const langs = { markdown, json, yaml, javascript, python, sql }
 const decode = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
 function encode(data: Uint8Array) {
   let s = ''
@@ -47,8 +51,9 @@ export function editor(
   dark: boolean,
   onChange: (s: string) => void,
   onSave: () => void,
+  shared?: Y.Doc,
 ) {
-  const doc = new Y.Doc(),
+  const doc = shared ?? new Y.Doc(),
     y = doc.getText('body'),
     mode = new Compartment(),
     theme = new Compartment()
@@ -112,10 +117,21 @@ export function editor(
       yCollab(y, null, { undoManager: undo }),
     ],
   })
-  doc.on('update', (_, origin) => {
+  const changed = (_: Uint8Array, origin: unknown) => {
     if (origin !== 'remote' && writable) onChange(y.toString())
-  })
+  }
+  doc.on('update', changed)
   return {
+    insert(value: string) {
+      view.dispatch(view.state.replaceSelection(value))
+    },
+    selection: () => view.state.selection.main,
+    select(from: number, to: number) {
+      view.dispatch({
+        selection: { anchor: from, head: to },
+        scrollIntoView: true,
+      })
+    },
     state: () => encode(Y.encodeStateAsUpdate(doc)),
     merge(state: string) {
       Y.applyUpdate(doc, decode(state), 'remote')
@@ -143,7 +159,8 @@ export function editor(
     destroy() {
       view.destroy()
       undo.destroy()
-      doc.destroy()
+      doc.off('update', changed)
+      if (!shared) doc.destroy()
     },
   }
 }

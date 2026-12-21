@@ -1,5 +1,7 @@
 import * as Y from 'yjs'
 import { api, copy, link, slugFromURL } from './io'
+import { modes, detect, prettyJSON } from './formats'
+import { fromClipboard, markdownHTML } from './rich'
 import './pad.css'
 
 const text = document.querySelector('textarea')!
@@ -8,6 +10,15 @@ const path = document.querySelector<HTMLButtonElement>('#path')!
 const target = document.querySelector<HTMLInputElement>('#target')!
 const share = document.querySelector<HTMLButtonElement>('#copy')!
 const expiry = document.querySelector('#expiry')!
+const format = document.querySelector<HTMLSelectElement>('#format')!
+const label = document.querySelector('#language')!
+const action = document.querySelector<HTMLButtonElement>('#action')!
+const host = document.querySelector<HTMLElement>('#code')!
+const preview = document.querySelector<HTMLElement>('#preview')!
+const dark = matchMedia('(prefers-color-scheme: dark)')
+format.add(new Option('自动识别', 'auto'))
+for (const [key, title] of Object.entries(modes))
+  format.add(new Option(title, key))
 const slug = slugFromURL()
 const doc = new Y.Doc()
 const body = doc.getText('body')
@@ -22,6 +33,170 @@ let composing = false,
   version = 0,
   timer = 0
 let ws: WebSocket
+let code: ReturnType<typeof import('./editor').editor> | undefined
+let lang = 'text',
+  langDirty = false,
+  viewVersion = 0,
+  previewVersion = 0
+let choice = 'auto',
+  detectTimer = 0
+function identify(delay = 0) {
+  clearTimeout(detectTimer)
+  detectTimer = window.setTimeout(() => {
+    if (stopped || composing) return
+    const next = choice === 'auto' ? detect(body.toString()) : choice
+    if (next !== lang) void setFormat(next)
+  }, delay)
+}
+function showChoice() {
+  format.value = choice
+  format.dataset.language = lang
+  label.textContent =
+    choice === 'auto'
+      ? lang === 'text'
+        ? '自动识别'
+        : '自动 · ' + modes[lang]
+      : modes[lang]
+  format.title =
+    choice === 'auto' ? '自动识别 · ' + modes[lang] : '已指定 ' + modes[lang]
+}
+dark.onchange = () => code?.setDark(dark.matches)
+
+function changed() {
+  dirty = true
+  if (choice === 'auto') identify(450)
+  version++
+  message('待保存')
+  clearTimeout(timer)
+  timer = window.setTimeout(() => sync(), 350)
+}
+async function render() {
+  const key = ++previewVersion
+  const html = await markdownHTML(body.toString())
+  if (key === previewVersion && !preview.hidden) preview.innerHTML = html
+}
+async function setFormat(next: string, local = false) {
+  if (!Object.hasOwn(modes, next) || stopped) return
+  const hadFocus =
+    host.contains(document.activeElement) || document.activeElement === text
+  const key = ++viewVersion
+  lang = next
+  showChoice()
+  action.hidden = next !== 'markdown' && next !== 'json'
+  action.textContent = next === 'markdown' ? '预览' : '格式化'
+  action.disabled = true
+  preview.hidden = true
+  if (next === 'text') {
+    const selection = code?.selection()
+    code?.destroy()
+    code = undefined
+    host.hidden = true
+    text.hidden = false
+    text.value = body.toString()
+    if (selection) text.setSelectionRange(selection.from, selection.to)
+    if (local || hadFocus) text.focus()
+    return
+  }
+  try {
+    const { editor } = await import('./editor')
+    if (key !== viewVersion || stopped) return
+    if (composing) {
+      lang = code ? host.dataset.mode || 'text' : 'text'
+      identify(400)
+      return
+    }
+    host.dataset.mode = next
+    const focus = local || document.activeElement === text
+    host.hidden = false
+    if (code) code.setMode(next)
+    else {
+      code = editor(
+        host,
+        { lang: next, writable: true },
+        dark.matches,
+        changed,
+        schedule,
+        doc,
+      )
+      code.select(text.selectionStart, text.selectionEnd)
+      text.hidden = true
+    }
+    action.disabled = false
+    if (focus) code.focus()
+  } catch {
+    message('编辑器加载失败，请刷新重试', true)
+  }
+}
+format.onchange = () => {
+  clearTimeout(detectTimer)
+  choice = format.value
+  langDirty = true
+  changed()
+  void setFormat(choice === 'auto' ? detect(body.toString()) : choice, true)
+}
+action.onclick = async () => {
+  if (!code) return
+  if (lang === 'json') {
+    try {
+      const value = prettyJSON(body.toString())
+      if (value !== body.toString()) code.replace(value)
+      code.focus()
+    } catch {
+      message('请检查 JSON 语法和嵌套层数', true)
+    }
+  } else if (lang === 'markdown') {
+    preview.hidden = !preview.hidden
+    host.hidden = !preview.hidden
+    action.textContent = preview.hidden ? '预览' : '编辑'
+    if (preview.hidden) code.focus()
+    else await render()
+  }
+}
+function clipboard(e: ClipboardEvent) {
+  if (!e.clipboardData) return ''
+  try {
+    return fromClipboard(e.clipboardData.getData('text/html'))
+  } catch {
+    return ''
+  }
+}
+text.addEventListener('paste', (e) => {
+  if (choice !== 'auto' || text.readOnly || !e.clipboardData) return
+  const whole =
+    text.selectionStart === 0 && text.selectionEnd === text.value.length
+  let value = e.clipboardData.getData('text/plain')
+  let mode = whole ? detect(value) : 'text'
+  if (mode === 'text') {
+    const markdown = clipboard(e)
+    if (!markdown) return
+    mode = 'markdown'
+    value = markdown
+  }
+  e.preventDefault()
+  text.setRangeText(value, text.selectionStart, text.selectionEnd, 'end')
+  edited()
+  void setFormat(mode, true)
+})
+host.addEventListener(
+  'paste',
+  (e) => {
+    if (lang !== 'markdown' || !code || stopped) return
+    const value = clipboard(e)
+    if (!value) return
+    e.preventDefault()
+    e.stopPropagation()
+    code.insert(value)
+  },
+  true,
+)
+function receive(data: any) {
+  apply(data)
+  if (!langDirty && data.lang) choice = data.lang
+  showChoice()
+  identify()
+  if (!preview.hidden) void render()
+}
+
 path.textContent = '/' + slug
 document.title = slug + ' · 墨签'
 
@@ -57,7 +232,8 @@ function apply(data: any) {
     Y.createAbsolutePositionFromRelativePosition(p, doc)?.index || 0
   const start = at(text.selectionStart),
     end = at(text.selectionEnd)
-  Y.applyUpdate(doc, update)
+  Y.applyUpdate(doc, update, 'remote')
+  if (code) return
   if (text.value !== body.toString()) {
     const scroll = text.scrollTop
     text.value = body.toString()
@@ -84,11 +260,7 @@ function edited() {
     if (prev.length - i - j) body.delete(i, prev.length - i - j)
     if (next.length - i - j) body.insert(i, next.slice(i, next.length - j))
   })
-  dirty = true
-  version++
-  message('待保存')
-  clearTimeout(timer)
-  timer = window.setTimeout(() => sync(), 350)
+  changed()
 }
 function schedule() {
   if (!stopped) void sync()
@@ -108,7 +280,13 @@ async function sync() {
       slug,
       id,
       rev,
-      ...(save ? { text: body.toString(), state: encode() } : {}),
+      ...(save
+        ? {
+            text: body.toString(),
+            state: encode(),
+            lang: langDirty ? choice : undefined,
+          }
+        : {}),
     })
     if (!data.unchanged) {
       if (!save) {
@@ -116,8 +294,11 @@ async function sync() {
           pending = true
           return
         }
-        apply(data)
-      } else if (seq === version) dirty = false
+        receive(data)
+      } else if (seq === version) {
+        dirty = false
+        langDirty = false
+      }
       id = data.id
       rev = data.rev
       if (data.expires)
@@ -129,6 +310,7 @@ async function sync() {
     if (loading) {
       loading = false
       text.readOnly = false
+      format.disabled = false
       if (matchMedia('(pointer:fine)').matches) text.focus()
     }
     message(dirty ? '待保存' : rev > 1 ? '已同步' : '自动保存')
@@ -138,7 +320,7 @@ async function sync() {
       try {
         const data = await api('get', { slug, id })
         if (!composing) {
-          apply(data)
+          receive(data)
           id = data.id
           rev = data.rev
         }
@@ -150,6 +332,9 @@ async function sync() {
       stopped = true
       ws?.close()
       text.readOnly = true
+      format.disabled = true
+      action.disabled = true
+      host.inert = true
       message(e.message, true)
     } else message(e.status === 413 ? e.message : '连接中断，正在重试', true)
   } finally {
@@ -172,6 +357,14 @@ function connect() {
   }
 }
 text.addEventListener('input', edited)
+host.addEventListener('compositionstart', () => {
+  composing = true
+})
+host.addEventListener('compositionend', () => {
+  composing = false
+  identify(450)
+  if (pending) schedule()
+})
 text.addEventListener('compositionstart', () => (composing = true))
 text.addEventListener('compositionend', () => {
   composing = false
