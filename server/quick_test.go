@@ -55,11 +55,15 @@ func TestQuickHome(t *testing.T) {
 }
 func TestQuickEdit(t *testing.T) {
 	a := quickApp(t)
-	q := request{Op: "save", Slug: "自定-123", Text: "A", State: "AAA="}
-	n := quickRequest(t, a, q, 200)
+	slug, err := a.allocate("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blank := quickRequest(t, a, request{Op: "get", Slug: slug}, 200)
+	q := request{Op: "save", Slug: slug, Text: "A", State: "AAA=", ID: blank["id"].(string), Rev: 1}
+	quickRequest(t, a, q, 200)
 	quickRequest(t, a, q, 409)
-	q.ID = n["id"].(string)
-	q.Rev = 1
+	q.Rev = 2
 	until := unix() + 331
 	if _, e := a.db.Exec("UPDATE notes SET expires=?", until); e != nil {
 		t.Fatal(e)
@@ -88,9 +92,7 @@ func TestQuickEdit(t *testing.T) {
 	if err := a.db.QueryRow("SELECT count(*) FROM notes").Scan(&count); err != nil || count != 0 {
 		t.Fatal(err, count)
 	}
-	if d := quickRequest(t, a, get, 200); d["text"] != "" || d["id"] == q.ID {
-		t.Fatal(d)
-	}
+	quickRequest(t, a, get, 410)
 	quickRequest(t, a, q, 410)
 }
 func TestFullFourLetterSpace(t *testing.T) {
@@ -104,16 +106,16 @@ func TestFullFourLetterSpace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s, e := a.allocate(); e != nil || s != "zzzz" {
+	if s, e := a.allocate(""); e != nil || s != "zzzz" {
 		t.Fatal(s, e)
 	}
-	if s, e := a.allocate(); e != nil || !regexp.MustCompile("^[a-z]{5}$").MatchString(s) {
+	if s, e := a.allocate(""); e != nil || !regexp.MustCompile("^[a-z]{5}$").MatchString(s) {
 		t.Fatal(s, e)
 	}
 	if _, e := a.db.Exec("UPDATE notes SET expires=1 WHERE slug='abcd'"); e != nil {
 		t.Fatal(e)
 	}
-	if s, e := a.allocate(); e != nil || s != "abcd" {
+	if s, e := a.allocate(""); e != nil || s != "abcd" {
 		t.Fatal(s, e)
 	}
 }
@@ -123,15 +125,35 @@ func TestQuickMigration(t *testing.T) {
 	q := newNote(owner)
 	q.Op = "settings"
 	q.Mode = "edit"
-	q.NewSlug = q.Slug
+	q.NewSlug = "home"
 	owner.want(q, 200)
-	owner.want(request{Op: "save", Slug: "secret", Lang: "text", State: "AAA=", Text: "private"}, 200)
+	owner.want(request{Op: "save", Slug: "test", Lang: "text", State: "AAA=", Text: "private"}, 200)
 	if err := owner.a.startQuick(); err != nil {
 		t.Fatal(err)
 	}
-	d := quickRequest(t, owner.a, request{Op: "get", Slug: "123"}, 200)
+	d := quickRequest(t, owner.a, request{Op: "get", Slug: "home"}, 200)
 	if d["text"] != q.Text || int64(d["expires"].(float64)) < unix()+retention-5 {
 		t.Fatal(d)
 	}
-	quickRequest(t, owner.a, request{Op: "get", Slug: "secret"}, 404)
+	quickRequest(t, owner.a, request{Op: "get", Slug: "test"}, 404)
+}
+
+func TestRedirectUnknown(t *testing.T) {
+	a := quickApp(t)
+	for _, path := range []string{"/1234", "/dh3l", "/!2dd", "/AbCd", "/1", "/foo/bar", "/admin", "/aaaa", "/aaaaa", "/abc", "/中文", "/api"} {
+		w := httptest.NewRecorder()
+		a.handler().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		next := w.Header().Get("Location")
+		if w.Code != 302 || next == path || !regexp.MustCompile("^/[a-z]{4}$").MatchString(next) {
+			t.Fatalf("%s -> %d %s", path, w.Code, next)
+		}
+		if d := quickRequest(t, a, request{Op: "get", Slug: next[1:]}, 200); d["text"] != "" {
+			t.Fatal(d)
+		}
+	}
+	quickRequest(t, a, request{Op: "get", Slug: "1234"}, 400)
+	if _, e := a.db.Exec("UPDATE notes SET expires=1"); e != nil {
+		t.Fatal(e)
+	}
+	quickRequest(t, a, request{Op: "save", Slug: "aaaa", Text: "x", State: "AAA="}, 410)
 }

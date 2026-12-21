@@ -31,7 +31,7 @@ const local = url === 'http://127.0.0.1:18986'
     await a.waitForURL((u) => u.href !== link)
     await field(a).waitFor()
     assert.match(new URL(a.url()).pathname, /^\/[a-z]{4}$/)
-    const addr = local ? url + '/abcd' : link
+    const addr = link
     await open(a, addr)
     await open(peer, addr)
     assert.equal(await field(a).inputValue(), '')
@@ -65,8 +65,15 @@ const local = url === 'http://127.0.0.1:18986'
       await a.locator('#path').click()
       await a.locator('#target').fill('中文123')
       await a.locator('#target').press('Enter')
-      await a.waitForURL(url + '/' + encodeURIComponent('中文123'))
+      await a.waitForURL(
+        (u) => u.href !== link && /^\/[a-z]{4}$/.test(u.pathname),
+      )
       await field(a).waitFor()
+    }
+    for (const bad of ['1234', 'dh3l', '!2dd', 'AbCd']) {
+      await open(a, url + '/' + bad)
+      assert.match(new URL(a.url()).pathname, /^\/[a-z]{4}$/)
+      assert.equal(await field(a).inputValue(), '')
     }
     assert.deepEqual(errs, [])
     console.log(

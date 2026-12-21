@@ -8,8 +8,11 @@ import (
 	"errors"
 	"math/big"
 	"net/http"
+	"regexp"
 	"strings"
 )
+
+var quickSlug = regexp.MustCompile("^[a-z]{4,5}$")
 
 const retention = 7 * 24 * 60 * 60
 
@@ -35,7 +38,7 @@ func letters(i, width int) string {
 
 // Usually one indexed lookup is enough. On a crowded namespace walk every
 // remaining option before considering a longer address. Caller holds a.mu.
-func (a *app) available(width int, now int64) (string, error) {
+func (a *app) available(width int, now int64, skip string) (string, error) {
 	count := 1
 	for i := 0; i < width; i++ {
 		count *= 26
@@ -51,7 +54,7 @@ func (a *app) available(width int, now int64) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if !exists {
+		if !exists && slug != skip {
 			return slug, nil
 		}
 	}
@@ -64,12 +67,25 @@ func (a *app) available(width int, now int64) (string, error) {
 	if used >= count {
 		return "", nil
 	}
+	query := "SELECT slug FROM notes WHERE " + filter
+	args := []any{width, now}
+	if len(skip) == width && quickSlug.MatchString(skip) && count-used > 1 {
+		var reserved bool
+		if err := a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM notes WHERE slug=? AND (expires=0 OR expires>?))", skip, now).Scan(&reserved); err != nil {
+			return "", err
+		}
+		if !reserved {
+			query += " UNION ALL SELECT ?"
+			args = append(args, skip)
+			used++
+		}
+	}
 	r, err := rand.Int(rand.Reader, big.NewInt(int64(count-used)))
 	if err != nil {
 		return "", err
 	}
 	rank := int(r.Int64())
-	rows, err := a.db.Query("SELECT slug FROM notes WHERE "+filter+" ORDER BY slug", width, now)
+	rows, err := a.db.Query(query+" ORDER BY slug", args...)
 	if err != nil {
 		return "", err
 	}
@@ -91,12 +107,12 @@ func (a *app) available(width int, now int64) (string, error) {
 	return letters(rank, width), rows.Err()
 }
 
-func (a *app) allocate() (string, error) {
+func (a *app) allocate(skip string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := unix()
 	for width := 4; width <= 5; width++ {
-		slug, err := a.available(width, now)
+		slug, err := a.available(width, now, skip)
 		if err != nil {
 			return "", err
 		}
@@ -118,42 +134,24 @@ func (a *app) quickAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var q request
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 5<<20)).Decode(&q) != nil || !valid(q.Slug) || (q.Op != "get" && q.Op != "save") {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 5<<20)).Decode(&q) != nil || !quickSlug.MatchString(q.Slug) || (q.Op != "get" && q.Op != "save") {
 		fail(w, 400, "无效的请求或地址")
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	n, err := a.load(q.Slug)
-	missing := errors.Is(err, sql.ErrNoRows)
-	if err != nil && !missing {
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 410, "便签已过期，请另开新页")
+		return
+	}
+	if err != nil {
 		problem(w, err)
 		return
 	}
-	if !missing && (n.Deleted != 0 || n.Mode != "edit" || n.Hash != "" || n.Once) {
+	if n.Deleted != 0 || n.Mode != "edit" || n.Hash != "" || n.Once {
 		fail(w, 404, "此地址不可用")
 		return
-	}
-	if missing {
-		if q.ID != "" {
-			fail(w, 410, "便签已过期，请复制正文后新建")
-			return
-		}
-		n = note{Slug: q.Slug, Mode: "edit", Lang: "text"}
-	}
-	// A direct visit also claims its empty address, so a later random
-	// visitor cannot be assigned a page that somebody is already typing on.
-	if missing && q.Op == "get" {
-		now := unix()
-		if _, err = a.db.Exec("DELETE FROM notes WHERE slug=? AND expires>0 AND expires<=?", q.Slug, now); err != nil {
-			problem(w, err)
-			return
-		}
-		n.ID, n.Rev, n.Updated, n.Expires = random(), 1, now, now+retention
-		if err = a.save(n, nil); err != nil {
-			problem(w, err)
-			return
-		}
 	}
 	if q.ID != "" && q.ID != n.ID {
 		fail(w, 410, "原便签已过期，请另开新页")
@@ -179,15 +177,8 @@ func (a *app) quickAPI(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "同步数据无效")
 		return
 	}
-	if n.Text != q.Text || missing {
+	if n.Text != q.Text {
 		now := unix()
-		if missing {
-			if _, err = a.db.Exec("DELETE FROM notes WHERE slug=? AND expires>0 AND expires<=?", q.Slug, now); err != nil {
-				problem(w, err)
-				return
-			}
-			n.ID = random()
-		}
 		n.Text, n.State, n.Updated, n.Expires = q.Text, q.State, now, now+retention
 		n.Rev++
 		if err = a.save(n, nil); err != nil {
@@ -200,36 +191,40 @@ func (a *app) quickAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) quickPage(w http.ResponseWriter, r *http.Request, static http.Handler) {
-	switch r.URL.Path {
-	case "/":
-		if r.Method != http.MethodGet {
+	path := r.URL.Path
+	switch {
+	case path == "/api" && r.Method == "POST":
+		a.quickAPI(w, r)
+	case path == "/events" && strings.EqualFold(r.Header.Get("Upgrade"), "websocket"):
+		a.events(w, r)
+	case path == "/healthz":
+		w.Write([]byte("ok"))
+	case path == "/logo.png" || strings.HasPrefix(path, "/assets/"):
+		static.ServeHTTP(w, r)
+	default:
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		slug, err := a.allocate()
+		requested := strings.TrimPrefix(path, "/")
+		if quickSlug.MatchString(requested) {
+			var live bool
+			err := a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM notes WHERE slug=? AND mode='edit' AND hash='' AND deleted=0 AND onceonly=0 AND expires>?)", requested, unix()).Scan(&live)
+			if err != nil {
+				problem(w, err)
+				return
+			}
+			if live {
+				r.URL.Path = "/pad.html"
+				static.ServeHTTP(w, r)
+				return
+			}
+		}
+		slug, err := a.allocate(requested)
 		if err != nil {
 			problem(w, err)
 			return
 		}
 		http.Redirect(w, r, "/"+slug, http.StatusFound)
-	case "/api":
-		a.quickAPI(w, r)
-	case "/events":
-		a.events(w, r)
-	case "/healthz":
-		w.Write([]byte("ok"))
-	case "/logo.png":
-		static.ServeHTTP(w, r)
-	default:
-		if strings.HasPrefix(r.URL.Path, "/assets/") {
-			static.ServeHTTP(w, r)
-			return
-		}
-		if !valid(strings.TrimPrefix(r.URL.Path, "/")) {
-			http.NotFound(w, r)
-			return
-		}
-		r.URL.Path = "/pad.html"
-		static.ServeHTTP(w, r)
 	}
 }

@@ -218,21 +218,7 @@ target.onkeydown = (e) => {
   if (e.key === 'Escape') target.blur()
   if (e.key === 'Enter') {
     const next = target.value.trim()
-    if (
-      !/^[\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,79}$/u.test(next) ||
-      [
-        'api',
-        'events',
-        'healthz',
-        'assets',
-        'logo.png',
-        'favicon.ico',
-      ].includes(next)
-    ) {
-      message('请输入有效地址', true)
-      return
-    }
-    location.assign(link(next))
+    location.assign(/^[a-z]{4,5}$/.test(next) ? link(next) : '/')
   }
 }
 setInterval(() => {
