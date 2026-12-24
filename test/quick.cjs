@@ -1,9 +1,11 @@
-const { chromium } = require('playwright-core')
+const { chromium, webkit } = require(process.env.WEBKIT_RUNTIME || 'playwright-core')
 const assert = require('node:assert/strict')
 const url = process.env.INKNOTE_TEST_URL || 'http://127.0.0.1:18986'
 const local = url === 'http://127.0.0.1:18986'
 ;(async () => {
-  const b = await chromium.launch({ channel: 'chrome', headless: true })
+  const b = process.env.WEBKIT
+    ? await webkit.launch({ executablePath: process.env.WEBKIT_PATH, headless: true })
+    : await chromium.launch({ channel: 'chrome', headless: true })
   try {
     const a = await b.newPage({ viewport: { width: 1200, height: 740 } })
     const peer = await b.newPage({ viewport: { width: 390, height: 844 } })
@@ -16,6 +18,8 @@ const local = url === 'http://127.0.0.1:18986'
     const open = async (p, link) => {
       await p.goto(link)
       await field(p).waitFor()
+      // The WebSocket opening triggers a second sync. Let it finish before navigating again.
+      await p.waitForLoadState('networkidle')
       assert.equal(await p.locator('input[type=password]').count(), 0)
       assert.equal(await p.getByText('管理登录').count(), 0)
     }

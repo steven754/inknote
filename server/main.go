@@ -607,7 +607,12 @@ func (a *app) handler() http.Handler {
 }
 func main() {
 	preview := flag.Bool("preview", false, "仅本机预览")
+	healthcheck := flag.Bool("healthcheck", false, "检查本地服务状态后退出")
 	flag.Parse()
+	if *healthcheck {
+		checkFatal(probeHealth(os.Getenv("INKNOTE_ADDR")))
+		return
+	}
 	dir := os.Getenv("INKNOTE_DATA")
 	if dir == "" {
 		dir = "./data"

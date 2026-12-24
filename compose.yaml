@@ -1,0 +1,18 @@
+services:
+  inknote:
+    image: ${INKNOTE_IMAGE:-stevensign/inknote:0.3.1}
+    restart: unless-stopped
+    ports:
+      - "${INKNOTE_BIND:-127.0.0.1}:${INKNOTE_PORT:-18736}:18736"
+    environment:
+      INKNOTE_QUICK: "1"
+      GOMEMLIMIT: 340MiB
+    volumes:
+      - notes:/data
+    mem_limit: 512m
+    pids_limit: 128
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  notes:

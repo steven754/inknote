@@ -1,0 +1,15 @@
+**
+!package.json
+!package-lock.json
+!go.mod
+!go.sum
+!web/
+!web/**
+!server/
+!server/*.go
+!packaging/docker/seed/.keep
+!THIRD_PARTY.txt
+**/.env*
+**/*.db*
+**/*.pem
+**/*.key

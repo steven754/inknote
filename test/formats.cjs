@@ -1,8 +1,10 @@
-const { chromium } = require('playwright-core')
+const { chromium, webkit } = require(process.env.WEBKIT_RUNTIME || 'playwright-core')
 const assert = require('node:assert/strict')
 const url = process.env.INKNOTE_TEST_URL || 'http://127.0.0.1:18986'
 ;(async () => {
-  const b = await chromium.launch({ channel: 'chrome', headless: true })
+  const b = process.env.WEBKIT
+    ? await webkit.launch({ executablePath: process.env.WEBKIT_PATH, headless: true })
+    : await chromium.launch({ channel: 'chrome', headless: true })
   const errors = []
   try {
     const a = await b.newPage({ viewport: { width: 1200, height: 740 } })
