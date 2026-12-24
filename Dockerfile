@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 FROM scratch
 LABEL org.opencontainers.image.title="InkNote" \
-      org.opencontainers.image.source="https://github.com/steven754/inknote-fnos"
+      org.opencontainers.image.source="https://github.com/steven754/inknote"
 COPY --from=backend /inknote /inknote
 COPY --chown=10001:10001 packaging/docker/seed/ /data/
 COPY THIRD_PARTY.txt /THIRD_PARTY.txt

@@ -10,11 +10,11 @@
 
 ## 用 Docker Compose 启动
 
-仅需 Docker 和 Compose V2 或更新版本。在独立目录中保存 [compose.yaml](https://raw.githubusercontent.com/steven754/inknote-fnos/v0.3.1/compose.yaml)，也可以在终端执行以下命令。
+仅需 Docker 和 Compose V2 或更新版本。在独立目录中保存 [compose.yaml](https://raw.githubusercontent.com/steven754/inknote/v0.3.1/compose.yaml)，也可以在终端执行以下命令。
 
 ```sh
 mkdir inknote && cd inknote
-curl -fL https://raw.githubusercontent.com/steven754/inknote-fnos/v0.3.1/compose.yaml -o compose.yaml
+curl -fL https://raw.githubusercontent.com/steven754/inknote/v0.3.1/compose.yaml -o compose.yaml
 docker compose up -d
 docker compose ps
 ```

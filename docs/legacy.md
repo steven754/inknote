@@ -7,7 +7,7 @@
 
 在自己的 NAS 上用网址打开文本便签。前端资源随程序打包，二维码在浏览器中生成。仅向部署地址发起数据请求，不依赖第三方便签服务。内置一个管理身份，每张便签可设置单独的访客权限。
 
-[下载 Docker Compose 部署包](https://github.com/steven754/inknote-fnos/releases/download/v0.1.0/inknote-0.1.0-docker.zip) · [部署步骤](#docker-compose) · [发布说明和校验文件](https://github.com/steven754/inknote-fnos/releases/tag/v0.1.0) · [在线说明](https://github.com/steven754/inknote-fnos/tree/v0.1.0#readme)
+[下载 Docker Compose 部署包](https://github.com/steven754/inknote/releases/download/v0.1.0/inknote-0.1.0-docker.zip) · [部署步骤](#docker-compose) · [发布说明和校验文件](https://github.com/steven754/inknote/releases/tag/v0.1.0) · [在线说明](https://github.com/steven754/inknote/tree/v0.1.0#readme)
 
 ![墨签桌面编辑界面](desktop.png)
 
